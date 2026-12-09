@@ -70,18 +70,24 @@ pub fn live_title(agent_type: &str, raw: &str) -> Option<String> {
     {
         return None;
     }
-    // A summary is prose, so an over-long one is cut at the last word that
-    // fits and marked with "…", rather than mid-word the way clean() caps a
-    // name the user typed.
+    Some(summary(&title))
+}
+
+/// An agent-written title (live or generated), made fit for a label. A
+/// summary is prose, so an over-long one is cut at the last word that fits
+/// and marked with "…", rather than mid-word the way clean() caps a name the
+/// user typed.
+pub fn summary(raw: &str) -> String {
+    let title = scrub(raw);
     if title.chars().count() <= MAX_LABEL {
-        return Some(title);
+        return title;
     }
     let head: String = title.chars().take(MAX_LABEL - 1).collect();
     let head = match head.rfind(' ') {
         Some(cut) if cut > 0 => &head[..cut],
         _ => &head,
     };
-    Some(format!("{}…", head.trim_end_matches(is_space)))
+    format!("{}…", head.trim_end_matches(is_space))
 }
 
 /// herdr's id digits, lowest first: bijective base 32.

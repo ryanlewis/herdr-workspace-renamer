@@ -5,7 +5,7 @@
 use crate::herdr::{Agent, MetaOp, Snapshot, Token, Workspace};
 use crate::providers::SessionNames;
 use crate::state::State;
-use crate::text::{basename, clean, creation_rank, live_title, tildify};
+use crate::text::{basename, clean, creation_rank, live_title, summary, tildify};
 
 /// Renaming a workspace to this label hands it back to the plugin.
 pub const SENTINEL: &str = "?";
@@ -249,7 +249,11 @@ fn session_name(snap: &Snapshot, id: &str, names: &mut dyn SessionNames) -> Opti
     let named = kind
         .and_then(|kind| names.name(kind, session))
         .map(|name| Found {
-            name: clean(&name.text),
+            name: if name.user_set {
+                clean(&name.text)
+            } else {
+                summary(&name.text)
+            },
             user_named: name.user_set,
         })
         .filter(|found| !found.name.is_empty());

@@ -203,15 +203,17 @@ impl Provider for Hermes {
     }
 
     fn load(&self, home: &Path) -> Option<Names> {
-        let root = home.join(".hermes");
-        let profiles = fs::read_dir(root.join("profiles"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path());
-        let names: Names = std::iter::once(root)
-            .chain(profiles)
-            .chain(self.home.clone())
+        let roots = std::iter::once(home.join(".hermes")).chain(self.home.clone());
+        // Each root plus its named profiles; overlapping roots collapse in the map.
+        let dirs = roots.flat_map(|root| {
+            let profiles = fs::read_dir(root.join("profiles"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path());
+            std::iter::once(root).chain(profiles).collect::<Vec<_>>()
+        });
+        let names: Names = dirs
             // A missing, locked or foreign-shaped database is "no data here".
             .flat_map(|dir| hermes_titles(&dir.join("state.db")).unwrap_or_default())
             .map(|(id, name)| (id, Some(name)))
@@ -581,13 +583,20 @@ mod tests {
 
     #[test]
     fn hermes_custom_home_is_read() {
-        let custom = hermes_home(&[("", &[("c1", Some("Custom"), Some("llm"))])]);
+        let custom = hermes_home(&[
+            ("", &[("c1", Some("Custom"), Some("llm"))]),
+            ("profiles/p", &[("c2", Some("Custom profile"), Some("llm"))]),
+        ]);
         let custom_home = custom.path().join(".hermes");
         let home = TempDir::new();
         let mut registry = Registry::new(home.path().to_owned(), Some(custom_home));
         assert_eq!(
             registry.name("hermes", "c1").map(|n| n.text).as_deref(),
             Some("Custom")
+        );
+        assert_eq!(
+            registry.name("hermes", "c2").map(|n| n.text).as_deref(),
+            Some("Custom profile")
         );
         assert_eq!(lookup(&home, "hermes", "c1"), None);
     }
