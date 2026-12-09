@@ -177,7 +177,12 @@ impl Scenario {
             dry: self.dry,
         };
         take_stderr();
-        run(&herdr, &store, &mut Registry::new(home.clone()), &opts);
+        run(
+            &herdr,
+            &store,
+            &mut Registry::new(home.clone(), None),
+            &opts,
+        );
         let state = fs::read_to_string(state_dir.join("state.json"))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
