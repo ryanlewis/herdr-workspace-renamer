@@ -44,7 +44,7 @@ impl Registry {
     pub fn new(home: PathBuf) -> Self {
         Self {
             home,
-            providers: vec![Box::new(Claude), Box::new(Codex)],
+            providers: vec![Box::new(Claude), Box::new(Codex), Box::new(Hermes)],
             loaded: HashMap::new(),
         }
     }
@@ -162,6 +162,49 @@ impl Provider for Codex {
             .collect();
         (!names.is_empty()).then_some(names)
     }
+}
+
+/// Hermes Agent: the `sessions` table of each profile's `state.db`
+/// (`~/.hermes/state.db` for the default profile, `~/.hermes/profiles/<name>/state.db`
+/// for the rest; session ids are unique across profiles). Hermes panes get
+/// the session id from herdr's Hermes plugin integration. Any title counts,
+/// whether LLM-generated (`title_source = 'llm'`) or set with `/title`:
+/// Hermes's terminal title is status chrome, so there is no live title to fall
+/// back on and the generated title takes that role.
+struct Hermes;
+
+impl Provider for Hermes {
+    fn agent(&self) -> &'static str {
+        "hermes"
+    }
+
+    fn load(&self, home: &Path) -> Option<Names> {
+        let root = home.join(".hermes");
+        let profiles = fs::read_dir(root.join("profiles"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path());
+        let names: Names = std::iter::once(root)
+            .chain(profiles)
+            // A missing, locked or foreign-shaped database is "no data here".
+            .flat_map(|dir| hermes_titles(&dir.join("state.db")).unwrap_or_default())
+            .map(|(id, title)| (id, Some(title)))
+            .collect();
+        (!names.is_empty()).then_some(names)
+    }
+}
+
+fn hermes_titles(db: &Path) -> rusqlite::Result<Vec<(String, String)>> {
+    use rusqlite::{Connection, OpenFlags};
+    let conn = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_millis(500))?;
+    conn.prepare("SELECT id, title FROM sessions WHERE id <> '' AND trim(title) <> ''")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
 }
 
 /// Milliseconds since the epoch for an ISO 8601 timestamp: `YYYY-MM-DD`,
@@ -431,6 +474,65 @@ mod tests {
             lookup(&home, "codex", "cdx-2").as_deref(),
             Some("good-name")
         );
+    }
+
+    type HermesRows<'a> = &'a [(&'a str, Option<&'a str>)];
+
+    /// Writes a Hermes `state.db` for each `(dir, [(id, title)])` under `~/.hermes`.
+    fn hermes_home(dbs: &[(&str, HermesRows)]) -> TempDir {
+        let home = TempDir::new();
+        for (dir, rows) in dbs {
+            let dir = home.path().join(".hermes").join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            let conn = rusqlite::Connection::open(dir.join("state.db")).unwrap();
+            conn.execute_batch("CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT)")
+                .unwrap();
+            for (id, title) in *rows {
+                conn.execute("INSERT INTO sessions VALUES (?1, ?2)", (id, title))
+                    .unwrap();
+            }
+        }
+        home
+    }
+
+    #[test]
+    fn hermes_titles_from_every_profile() {
+        let home = hermes_home(&[
+            ("", &[("default-1", Some("Default profile task"))]),
+            (
+                "profiles/work",
+                &[
+                    ("work-1", Some("Work task")),
+                    ("work-2", None),
+                    ("work-3", Some("  ")),
+                ],
+            ),
+        ]);
+        assert_eq!(
+            lookup(&home, "hermes", "default-1").as_deref(),
+            Some("Default profile task")
+        );
+        assert_eq!(
+            lookup(&home, "hermes", "work-1").as_deref(),
+            Some("Work task")
+        );
+        assert_eq!(lookup(&home, "hermes", "work-2"), None);
+        assert_eq!(lookup(&home, "hermes", "work-3"), None);
+    }
+
+    #[test]
+    fn hermes_bad_databases_skipped() {
+        let home = hermes_home(&[("profiles/good", &[("s1", Some("Good"))])]);
+        let profiles = home.path().join(".hermes/profiles");
+        fs::create_dir_all(profiles.join("garbage")).unwrap();
+        fs::write(profiles.join("garbage/state.db"), "not sqlite").unwrap();
+        fs::create_dir_all(profiles.join("empty")).unwrap();
+        rusqlite::Connection::open(profiles.join("empty/state.db"))
+            .unwrap()
+            .execute_batch("CREATE TABLE other (x)")
+            .unwrap();
+        assert_eq!(lookup(&home, "hermes", "s1").as_deref(), Some("Good"));
+        assert_eq!(lookup(&TempDir::new(), "hermes", "s1"), None);
     }
 
     #[test]

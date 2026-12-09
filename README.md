@@ -67,6 +67,12 @@ opinion"). Current providers:
   explicitly named threads, so index presence is the user-named signal. Codex
   panes are joined via the session id that herdr's Codex SessionStart hook
   integration reports; panes the hook hasn't reported are left alone.
+- **Hermes Agent** — reads the `sessions` table of every profile's `state.db`
+  (`~/.hermes/state.db`, `~/.hermes/profiles/*/state.db`). Any session title
+  counts, LLM-generated or set with `/title`, and Hermes's terminal title is
+  never used (it is status chrome, not a summary). Needs herdr's Hermes
+  integration (`herdr integration install hermes`, with `HERMES_HOME` pointing
+  at the profile you run) so panes report their session id.
 
 When the adapter has no user-set name, the primary agent's terminal title
 (`terminal_title_stripped` in `herdr agent list`) is used instead.
