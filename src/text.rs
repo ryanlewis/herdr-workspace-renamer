@@ -55,26 +55,39 @@ pub fn clean(name: &str) -> String {
 /// one yet. Before Claude Code writes its first task summary the title is a
 /// product-name placeholder ("Claude Code", "claude", "claude: <dir>") that
 /// says nothing. Matching stays exact so a real summary that merely contains
-/// the name survives.
+/// the name survives. Hermes titles are never summaries (status marker, model
+/// and cwd in the TUI, the shell's title in the classic CLI); its session
+/// title comes from the Hermes provider instead.
 pub fn live_title(agent_type: &str, raw: &str) -> Option<String> {
     let title = scrub(raw);
     let t = title.to_lowercase();
     let a = agent_type.to_lowercase();
-    if title.is_empty() || t == a || t == format!("{a} code") || t.starts_with(&format!("{a}: ")) {
+    if title.is_empty()
+        || a == "hermes"
+        || t == a
+        || t == format!("{a} code")
+        || t.starts_with(&format!("{a}: "))
+    {
         return None;
     }
-    // A summary is prose, so an over-long one is cut at the last word that
-    // fits and marked with "…", rather than mid-word the way clean() caps a
-    // name the user typed.
+    Some(summary(&title))
+}
+
+/// An agent-written title (live or generated), made fit for a label. A
+/// summary is prose, so an over-long one is cut at the last word that fits
+/// and marked with "…", rather than mid-word the way clean() caps a name the
+/// user typed.
+pub fn summary(raw: &str) -> String {
+    let title = scrub(raw);
     if title.chars().count() <= MAX_LABEL {
-        return Some(title);
+        return title;
     }
     let head: String = title.chars().take(MAX_LABEL - 1).collect();
     let head = match head.rfind(' ') {
         Some(cut) if cut > 0 => &head[..cut],
         _ => &head,
     };
-    Some(format!("{}…", head.trim_end_matches(is_space)))
+    format!("{}…", head.trim_end_matches(is_space))
 }
 
 /// herdr's id digits, lowest first: bijective base 32.
@@ -147,6 +160,17 @@ mod tests {
             live_title("claude", "Claude Code hooks setup").as_deref(),
             Some("Claude Code hooks setup")
         );
+    }
+
+    #[test]
+    fn live_title_never_used_for_hermes() {
+        for t in [
+            "⏳ Fix login · opus · ~/proj",
+            "truthset ~/truthset",
+            "Hermes",
+        ] {
+            assert_eq!(live_title("hermes", t), None, "{t:?}");
+        }
     }
 
     #[test]

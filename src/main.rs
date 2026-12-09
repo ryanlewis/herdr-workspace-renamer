@@ -86,7 +86,7 @@ fn main() {
         reset: reset_id.as_deref(),
         dry,
     };
-    let mut names = Registry::new(home.clone());
+    let mut names = Registry::new(home.clone(), env_nonempty("HERMES_HOME").map(Into::into));
 
     if dry {
         let herdr = Cli::new(bin, &|| {});

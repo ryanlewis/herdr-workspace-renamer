@@ -5,7 +5,7 @@
 use crate::herdr::{Agent, MetaOp, Snapshot, Token, Workspace};
 use crate::providers::SessionNames;
 use crate::state::State;
-use crate::text::{basename, clean, creation_rank, live_title, tildify};
+use crate::text::{basename, clean, creation_rank, live_title, summary, tildify};
 
 /// Renaming a workspace to this label hands it back to the plugin.
 pub const SENTINEL: &str = "?";
@@ -60,7 +60,7 @@ impl Rename {
 /// The name a workspace's primary agent would give it.
 struct Found {
     name: String,
-    /// Set by the user, as opposed to a live terminal title.
+    /// Set by the user, as opposed to a live terminal title or generated name.
     user_named: bool,
 }
 
@@ -233,9 +233,10 @@ fn session_op(ws: &Workspace, id: &str, name: Option<&str>) -> Option<MetaOp> {
     }
 }
 
-/// The name the workspace's primary agent should give it. A user-set
-/// session name wins; otherwise the agent's live terminal title (for Claude
-/// Code, the task summary it keeps up to date) stands in.
+/// The name the workspace's primary agent should give it. A provider's name
+/// wins (user-set, or a generated one for agents without a useful live
+/// title); otherwise the agent's live terminal title (for Claude Code, the
+/// task summary it keeps up to date) stands in.
 fn session_name(snap: &Snapshot, id: &str, names: &mut dyn SessionNames) -> Option<Found> {
     let agents: Vec<&Agent> = snap
         .agents
@@ -245,15 +246,19 @@ fn session_name(snap: &Snapshot, id: &str, names: &mut dyn SessionNames) -> Opti
     let primary = primary_agent(&agents)?;
     let session = primary.session()?;
     let kind = primary.agent.as_deref();
-    let user_name = kind
-        .and_then(|kind| names.user_name(kind, session))
-        .map(|name| clean(&name))
-        .filter(|name| !name.is_empty());
-    if let Some(name) = user_name {
-        return Some(Found {
-            name,
-            user_named: true,
-        });
+    let named = kind
+        .and_then(|kind| names.name(kind, session))
+        .map(|name| Found {
+            name: if name.user_set {
+                clean(&name.text)
+            } else {
+                summary(&name.text)
+            },
+            user_named: name.user_set,
+        })
+        .filter(|found| !found.name.is_empty());
+    if named.is_some() {
+        return named;
     }
     let title = live_title(kind?, primary.terminal_title_stripped.as_deref()?)?;
     Some(Found {
