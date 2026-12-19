@@ -67,6 +67,14 @@ opinion"). Current providers:
   explicitly named threads, so index presence is the user-named signal. Codex
   panes are joined via the session id that herdr's Codex SessionStart hook
   integration reports; panes the hook hasn't reported are left alone.
+- **Hermes Agent** — reads the `sessions` table of every profile's `state.db`
+  (`~/.hermes/state.db`, `~/.hermes/profiles/*/state.db`, and
+  `$HERMES_HOME/state.db` when herdr's environment sets it). A title with
+  `title_source = 'user'` counts as user-named; a generated title stands in
+  for the live title, because Hermes's terminal title is status chrome and
+  never used. Needs herdr's Hermes integration (`herdr integration install
+  hermes`, run with `HERMES_HOME` set to the Hermes home or profile you use)
+  so panes report their session id.
 
 When the adapter has no user-set name, the primary agent's terminal title
 (`terminal_title_stripped` in `herdr agent list`) is used instead.
@@ -156,7 +164,8 @@ herdr plugin install ryanlewis/herdr-workspace-renamer
 
 Requires herdr ≥ 0.8.0. The install step downloads a prebuilt binary for your
 platform when the plugin version has a release, and checks its SHA-256. If it
-can't, it builds from source with cargo, which needs a Rust toolchain.
+can't, it builds from source with cargo, which needs a Rust toolchain and a C
+compiler (`cc`, for the bundled SQLite).
 
 To remove it:
 
@@ -173,7 +182,7 @@ herdr plugin action invoke io.rlew.workspace-renamer.sync-now
 
 ### Development
 
-Needs a Rust toolchain (stable, edition 2024).
+Needs a Rust toolchain (stable, edition 2024) and a C compiler.
 
 ```sh
 git clone https://github.com/ryanlewis/herdr-workspace-renamer
